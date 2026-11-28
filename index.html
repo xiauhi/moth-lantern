@@ -687,7 +687,8 @@ dl.facts dd { margin: 0; }
   var PROJECTS = [
     { k: 'tea',  name: 'Tea Shop Story', sub: 'The Tea Shop for Assassin', color: '#3f9b72' },
     { k: 'sage', name: 'Sage Story',     sub: 'The Eighth Circle Sage',    color: '#8a6fe0' },
-    { k: 'born', name: 'Born to be God', sub: 'Murim webtoon',             color: '#d6694a' }
+    { k: 'born', name: 'Born to be God', sub: 'Murim webtoon',             color: '#d6694a' },
+    { k: 'moon', name: 'Moonrise',       sub: 'Three souls, one body',     color: '#4f7fc4' }
   ];
   var allPages = [], proj = null, view = 'choose';
   /* page ids carry the project and chapter, so no database change is needed:
@@ -1918,7 +1919,7 @@ dl.facts dd { margin: 0; }
   }
 
   /* ---------- Google Drive: Notebook, Bible (notes) and References (images) ----------
-     Files live in My Drive / moth-lantern / <tea|sage|born> / <notebook|bible|references>. The client ID is public by design. */
+     Files live in My Drive / moth-lantern / <tea|sage|born|moon> / <notebook|bible|references>. The client ID is public by design. */
   var G_CLIENT = '944060702039-90ad5hhmia7033s2qfj4598esf0eth3e.apps.googleusercontent.com';
   var G_SCOPE = 'https://www.googleapis.com/auth/drive';
   var DRIVE_ROOT = 'moth-lantern', API = 'https://www.googleapis.com/drive/v3/', UP = 'https://www.googleapis.com/upload/drive/v3/';
@@ -2365,7 +2366,8 @@ dl.facts dd { margin: 0; }
   var IDEA_TOPICS = {
     tea: ['Plot', 'Characters', 'Lantern Society', 'Kingdom & politics', 'Magic', 'System', 'Worldbuilding', 'Art', 'Open question', 'Other'],
     sage: ['Plot', 'Characters', 'Magic', 'System', 'World', 'Art', 'Open question', 'Other'],
-    born: ['Plot', 'Characters', 'Sects & titles', 'Martial arts', 'Gods & demons', 'Worldbuilding', 'Art', 'Open question', 'Other']
+    born: ['Plot', 'Characters', 'Sects & titles', 'Martial arts', 'Gods & demons', 'Worldbuilding', 'Art', 'Open question', 'Other'],
+    moon: ['Plot', 'Characters', 'The three souls', 'Dungeons & ranks', 'Mana & martial arts', 'Worldbuilding', 'Humor', 'Art', 'Open question', 'Other']
   };
   function mk(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
   function bt(text, cls) { var b = mk('button', cls || 'btn', text); b.type = 'button'; return b; }
@@ -3552,7 +3554,7 @@ dl.facts dd { margin: 0; }
     return canvasBlob(c);
   }
   function scriptModelOf(p) {
-    var k = p.id.indexOf('sage-') === 0 ? 'sage' : p.id.indexOf('born-') === 0 ? 'born' : 'tea', ch = chapOf(k, p.id);
+    var k = 'tea'; PROJECTS.forEach(function (q) { if (q.k !== 'tea' && p.id.indexOf(q.k + '-') === 0) k = q.k; }); var ch = chapOf(k, p.id);
     return loadScriptFor(k, ch);
   }
   /* the story side of one panel: what the script says, who speaks, and where each placed line sits */
