@@ -11,6 +11,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-180.png">
+<script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" } }</script>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;700&family=Cormorant+Garamond:wght@500;600&display=swap">
 <style>
 /* Layout: page strip on the left, drawing desk in the middle, notes drawer under it.
@@ -570,6 +571,7 @@ dl.facts dd { margin: 0; }
     <button class="btn tab" data-view="bible" type="button">Bible</button>
     <button class="btn tab" data-view="script" type="button">Script</button>
     <button class="btn tab" data-view="sketch" type="button">Sketchbook</button>
+    <button class="btn tab" data-view="set" type="button">Set</button>
     <button class="btn tab" data-view="studio" type="button">Studio</button>
   </nav>
   <button class="btn gap" id="signout" type="button">Sign out</button>
@@ -584,6 +586,7 @@ dl.facts dd { margin: 0; }
 <section class="view lib" id="v-notebook" hidden></section>
 <section class="view lib" id="v-bible" hidden></section>
 <section class="view lib" id="v-script" hidden></section>
+<section class="view lib" id="v-set" hidden></section>
 <section class="view lib" id="v-studio" hidden></section>
 
 <section class="view app" id="v-sketch" hidden>
@@ -1834,7 +1837,7 @@ dl.facts dd { margin: 0; }
 
   /* ---------- start ---------- */
   /* ---------- navigation: project chooser + Notebook / Bible / Sketchbook ---------- */
-  var VIEWS = { choose: 'v-choose', notebook: 'v-notebook', bible: 'v-bible', script: 'v-script', sketch: 'v-sketch', studio: 'v-studio' };
+  var VIEWS = { choose: 'v-choose', notebook: 'v-notebook', bible: 'v-bible', script: 'v-script', sketch: 'v-sketch', set: 'v-set', studio: 'v-studio' };
   function remember() { try { localStorage.setItem('ml-nav', JSON.stringify({ proj: proj, view: view })); } catch (e) {} }
   function setView(v) {
     view = v;
@@ -1844,7 +1847,7 @@ dl.facts dd { margin: 0; }
     var chip = document.getElementById('projchip'); chip.hidden = !inProj; if (p) chip.textContent = p.name + ' ▾';
     document.querySelectorAll('.tab').forEach(function (b) { if (b.dataset.view === v) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
     if (v === 'sketch' && autoFit) fit();
-    if (v === 'notebook' || v === 'bible' || v === 'script' || v === 'studio') libs[v].show();
+    if (v === 'notebook' || v === 'bible' || v === 'script' || v === 'set' || v === 'studio') libs[v].show();
     if (v === 'choose') buildCards();
     document.title = 'moth-lantern';
     remember();
@@ -3779,6 +3782,27 @@ dl.facts dd { margin: 0; }
   libs.bible = makeHub(document.getElementById('v-bible'), 'bible');
   libs.script = makeHub(document.getElementById('v-script'), 'script');
   libs.studio = makeStudio(document.getElementById('v-studio'));
+  /* SET: the 3D posing set lives in set.js and is only downloaded when the tab is first opened */
+  libs.set = (function () {
+    var el = document.getElementById('v-set'), real = null, loading = null;
+    var bridge = {
+      DRIVE_ROOT: DRIVE_ROOT, API: API, folderPath: folderPath, listFiles: listFiles, listChildFolders: listChildFolders, createFile: createFile,
+      patchFile: patchFile, patchMeta: patchMeta, readDoc: readDoc, trashFile: trashFile, gHave: gHave, gConnect: gConnect, gfetch: gfetch,
+      loadChars: loadChars, proj: function () { return proj; }, forgetFolder: function () { Object.keys(folderCache).forEach(function (k) { delete folderCache[k]; }); }
+    };
+    function load() {
+      if (!loading) {
+        el.innerHTML = '<p class="hint-p" style="padding:16px">Loading the 3D set…</p>';
+        loading = import('./set.js?v=1').then(function (m) { real = m.makeSet(el, bridge); return real; })
+          .catch(function (e) { loading = null; el.innerHTML = '<p class="hint-p" style="padding:16px"></p>'; el.firstChild.textContent = 'Could not load the 3D set (' + msgOf(e) + '). Check the connection and open the tab again.'; throw e; });
+      }
+      return loading;
+    }
+    return {
+      show: function () { load().then(function (r) { r.show(); }).catch(function () {}); },
+      flush: function () { return real ? real.flush() : Promise.resolve(true); }
+    };
+  })();
   window.addEventListener('pagehide', function () { Object.keys(libs).forEach(function (k) { libs[k].flush(); }); });
 
   /* ---------- sign in / boot ---------- */
