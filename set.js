@@ -2,7 +2,8 @@
    Pose grey mannequins and props on a 3D set, frame a shot with a camera, and save the shot to Google Drive:
    moth-lantern/<proj>/set/<scene>/scene.json                    the set (people, props, cameras, light)
    moth-lantern/<proj>/set/<scene>/shots/<NN name>/shot.png      grey render, exactly what the camera saw
-                                                  /depth.png     depth map (white = near)
+                                                  /colour.png    same picture in flat colours from each person's Look (hair, beard, outfit)
+                                                  /depth.png     depth map (white = near, inverse depth, floor included)
                                                   /pose.png      OpenPose skeletons (COCO-18 colours)
                                                   /shot.json     camera, who is in frame and where, notes, the whole set
    Claude renders the 2D panel from these and saves it in the same folder as render*.png; the shot strip shows it. */
@@ -59,6 +60,14 @@ const PARTS = [
 ];
 // face markers for the pose picture (on the head joint)
 const FACE = { nose: [0, 0.1, 0.125], eyeL: [0.04, 0.135, 0.09], eyeR: [-0.04, 0.135, 0.09], earL: [0.1, 0.11, 0], earR: [-0.1, 0.11, 0] };
+// which colour of the Look each body part takes in colour.png
+const PART_OF = { hips: 'legs', chest: 'torso', neck: 'skin', head: 'skin', armL: 'top', foreL: 'top', handL: 'skin', armR: 'top', foreR: 'top', handR: 'skin', legL: 'legs', shinL: 'legs', footL: 'shoes', legR: 'legs', shinR: 'legs', footR: 'shoes' };
+// Look: shapes (seen in the grey view too) + flat colours (only in colour.png), so the stand-in already resembles the character
+const LOOK_DEFAULT = { hair: 'short', beard: 'none', front: false, skin: '#d9a47e', hairC: '#3b2b22', top: '#e6e4de', torso: '#e6e4de', legs: '#3d4352', shoes: '#2b2622' };
+const HAIRS = [['none', 'Bald'], ['short', 'Short'], ['ponytail', 'Low ponytail'], ['bun', 'Bun'], ['long', 'Long']];
+const BEARDS = [['none', 'None'], ['short', 'Short'], ['bushy', 'Bushy'], ['long', 'Long']];
+const LOOK_COLS = [['skin', 'Skin'], ['hairC', 'Hair / beard'], ['top', 'Sleeves / shirt'], ['torso', 'Body (vest, jacket)'], ['legs', 'Legs'], ['shoes', 'Shoes']];
+const COL_FLOOR = 0x8a5a36, COL_WALL = 0xcdb48e, COL_PROP = 0x9a7a58, COL_TIE = 0x1c1c1f;
 
 const POSES = [
   ['stand', 'Stand', { armL: [0, 0, 0.12], armR: [0, 0, -0.12], foreL: [-0.1, 0, 0], foreR: [-0.1, 0, 0] }],
@@ -116,6 +125,9 @@ const CSS = `
 .setv .sbar .val { min-width: 42px; font: 12px ui-monospace, Consolas, monospace; color: var(--fg); }
 .setv .sbar select, .setv .sins select { min-height: 38px; border: 1px solid var(--line); border-radius: 8px; padding: 0 8px; background: var(--panel); color: inherit; font: inherit; font-size: 14px; max-width: 220px; }
 .setv .sstat { color: var(--muted); font: 12px ui-monospace, Consolas, monospace; }
+.setv .sins .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 8px; margin: 6px 0; }
+.setv .sins .cols label { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+.setv .sins .cols input[type=color] { width: 30px; height: 26px; padding: 0; border: 1px solid var(--line); border-radius: 6px; background: none; flex: none; }
 .setv .sstat.err { color: var(--danger); }
 .setv .smain { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 8px; }
 .setv .svp { position: relative; min-height: 0; min-width: 0; background: #23252a; border-radius: 10px; overflow: hidden; display: flex; align-items: center; justify-content: center; }
@@ -227,14 +239,15 @@ export function makeSet(root, B) {
     return s;
   }
   function makeFigure(o) {
-    const F = { kind: 'fig', id: o.id || uid('f'), name: o.name || 'Person', charId: o.charId || '', h: o.h || 1.7, b: o.b || 1, pose: o.pose || '', root: new THREE.Group(), joints: {}, meshes: [], marks: {}, label: null };
+    const F = { kind: 'fig', id: o.id || uid('f'), name: o.name || 'Person', charId: o.charId || '', h: o.h || 1.7, b: o.b || 1, pose: o.pose || '', root: new THREE.Group(), joints: {}, meshes: [], marks: {}, label: null, look: Object.assign({}, LOOK_DEFAULT, o.look || {}) };
     F.root.rotation.order = 'YXZ';
     F.mat = new THREE.MeshStandardMaterial({ color: GREY, roughness: 0.85 });
     JOINTS.forEach(([k, p, off]) => { const g = new THREE.Group(); g.position.fromArray(off); g.userData.base = off.slice(); F.joints[k] = g; (p ? F.joints[p] : F.root).add(g); });
     PARTS.forEach(([k, geo, pos, rot, scl, b]) => {
       const m = new THREE.Mesh(geo(), F.mat); m.position.fromArray(pos); m.rotation.set(rot[0], rot[1], rot[2]); m.castShadow = true; m.receiveShadow = true;
-      m.userData.base = scl; m.userData.build = b; m.userData.pick = { fig: F, joint: k }; F.joints[k].add(m); F.meshes.push(m);
+      m.userData.base = scl; m.userData.build = b; m.userData.part = PART_OF[k]; m.userData.pick = { fig: F, joint: k }; F.joints[k].add(m); F.meshes.push(m);
     });
+    buildLook(F);
     Object.keys(FACE).forEach(k => { const g = new THREE.Object3D(); g.position.fromArray(FACE[k]); F.joints.head.add(g); F.marks[k] = g; });
     F.label = labelSprite(F.name); F.label.position.set(0, 2.0, 0); F.root.add(F.label);
     if (o.pos) F.root.position.fromArray(o.pos);
@@ -245,7 +258,29 @@ export function makeSet(root, B) {
   function applyBuild(F) {
     F.root.scale.setScalar(F.h / 1.7);
     ['armL', 'armR', 'legL', 'legR'].forEach(k => { const g = F.joints[k]; g.position.x = g.userData.base[0] * F.b; });
-    F.meshes.forEach(m => { const s = m.userData.base, b = m.userData.build ? F.b : 1; m.scale.set(s[0] * b, s[1], s[2] * b); });
+    F.meshes.forEach(m => { const s = m.userData.base, b = m.userData.build ? F.b : 1; m.scale.set(s[0] * b, s[1], s[2] * b); if (m.userData.zb != null) m.position.z = m.userData.zb * F.b; });
+  }
+  // hair, beard and the shirt front: extra shapes on the head / chest joints, rebuilt when the Look changes
+  function buildLook(F) {
+    F.meshes = F.meshes.filter(m => { if (!m.userData.look) return true; m.parent.remove(m); m.geometry.dispose(); return false; });
+    const L = F.look, add = (k, geo, pos, rot, scl, part, opts) => {
+      const m = new THREE.Mesh(geo, F.mat); m.position.fromArray(pos); if (rot) m.rotation.set(rot[0], rot[1], rot[2]); m.castShadow = true; m.receiveShadow = true;
+      m.userData = Object.assign({ base: scl || [1, 1, 1], build: 0, part, look: true, pick: { fig: F, joint: k } }, opts || {});
+      if (m.userData.colourOnly) m.visible = false;
+      F.joints[k].add(m); F.meshes.push(m);
+    };
+    if (L.hair !== 'none') add('head', new THREE.SphereGeometry(0.113, 20, 12, 0, Math.PI * 2, 0, 1.8), [0, 0.112, -0.01], [-0.45, 0, 0], [0.95, 1.12, 1.04], 'hairC');
+    if (L.hair === 'ponytail') add('head', cap(0.03, 0.17), [0, 0.0, -0.12], [0.3, 0, 0], [1, 1, 0.8], 'hairC');
+    if (L.hair === 'bun') add('head', new THREE.SphereGeometry(0.048, 14, 10), [0, 0.2, -0.07], null, [1, 1, 1], 'hairC');
+    if (L.hair === 'long') add('head', cap(0.07, 0.2), [0, -0.03, -0.085], null, [1.35, 1, 0.5], 'hairC');
+    if (L.beard === 'short') add('head', new THREE.SphereGeometry(0.07, 16, 12), [0, 0.045, 0.07], null, [1.05, 0.9, 0.75], 'hairC');
+    if (L.beard === 'bushy') add('head', new THREE.SphereGeometry(0.085, 16, 12), [0, 0.015, 0.075], null, [1.15, 1.4, 0.8], 'hairC');
+    if (L.beard === 'long') add('head', new THREE.SphereGeometry(0.085, 16, 12), [0, -0.035, 0.08], null, [1.05, 1.95, 0.75], 'hairC');
+    if (L.front) {
+      add('chest', new THREE.BoxGeometry(0.1, 0.3, 0.012), [0, 0.27, 0.096], null, [1, 1, 1], 'top', { colourOnly: true, build: 1, zb: 0.096 });
+      add('chest', new THREE.BoxGeometry(0.03, 0.27, 0.012), [0, 0.255, 0.103], null, [1, 1, 1], 'tie', { colourOnly: true, zb: 0.103 });
+    }
+    applyBuild(F);
   }
   function applyPose(F, j) { JOINTS.forEach(([k]) => { const r = j[k] || [0, 0, 0]; F.joints[k].rotation.set(r[0], r[1], r[2]); }); }
   function readPose(F) { const o = {}; JOINTS.forEach(([k]) => { const r = F.joints[k].rotation; if (r.x || r.y || r.z) o[k] = [r4(r.x), r4(r.y), r4(r.z)]; }); return o; }
@@ -281,7 +316,7 @@ export function makeSet(root, B) {
   function serialize() {
     return {
       v: 1,
-      figures: figs.map(F => ({ id: F.id, name: F.name, charId: F.charId, h: r4(F.h), b: r4(F.b), pose: F.pose, pos: F.root.position.toArray().map(r4), rot: [F.root.rotation.x, F.root.rotation.y, F.root.rotation.z].map(r4), joints: readPose(F) })),
+      figures: figs.map(F => ({ id: F.id, name: F.name, charId: F.charId, h: r4(F.h), b: r4(F.b), pose: F.pose, look: F.look, pos: F.root.position.toArray().map(r4), rot: [F.root.rotation.x, F.root.rotation.y, F.root.rotation.z].map(r4), joints: readPose(F) })),
       props: props.map(P => ({ id: P.id, kind: P.type, name: P.name, pos: P.root.position.toArray().map(r4), rot: [P.root.rotation.x, P.root.rotation.y, P.root.rotation.z].map(r4), scl: P.root.scale.toArray().map(r4) })),
       shot: { pos: shotCam.position.toArray().map(r4), target: shotCtl.target.toArray().map(r4), lens, roll, aspect: aspectKey },
       work: { pos: workCam.position.toArray().map(r4), target: workCtl.target.toArray().map(r4) },
@@ -540,7 +575,15 @@ export function makeSet(root, B) {
     cs.onchange = () => edit(() => { F.charId = cs.value; const c = chars.find(x => x.id === cs.value); if (c && /^Person( \d+)?$/.test(F.name)) { F.name = c.name; relabel(F); } renderInspector(); });
     ins.append(row('Is', cs));
     ins.append(row('Height', ...slider(0.5, 2.4, 0.01, F.h, v => v.toFixed(2) + ' m', v => { F.h = v; applyBuild(F); })));
-    ins.append(row('Build', ...slider(0.7, 1.5, 0.01, F.b, v => (v < 0.9 ? 'slim ' : v > 1.15 ? 'broad ' : '') + v.toFixed(2), v => { F.b = v; applyBuild(F); })));
+    ins.append(row('Build', ...slider(0.7, 1.8, 0.01, F.b, v => (v < 0.9 ? 'slim ' : v > 1.45 ? 'very muscular ' : v > 1.15 ? 'broad ' : '') + v.toFixed(2), v => { F.b = v; applyBuild(F); })));
+    ins.append(mk('h4', null, 'Look'));
+    const lookSel = (opts, key) => { const s = mk('select'); opts.forEach(([v, t]) => s.append(new Option(t, v))); s.value = F.look[key]; s.onchange = () => edit(() => { F.look[key] = s.value; buildLook(F); }); return s; };
+    ins.append(row('Hair', lookSel(HAIRS, 'hair')), row('Beard', lookSel(BEARDS, 'beard')));
+    const fr = mk('input'); fr.type = 'checkbox'; fr.checked = !!F.look.front; fr.onchange = () => edit(() => { F.look.front = fr.checked; buildLook(F); });
+    const frl = mk('label'); frl.append(fr, ' Shirt front + tie (under a vest or jacket)'); ins.append(frl);
+    const cg = mk('div', 'cols');
+    LOOK_COLS.forEach(([key, label]) => { const c = mk('input'); c.type = 'color'; c.value = F.look[key]; c.title = label; c.onchange = () => edit(() => { F.look[key] = c.value; }); const l = mk('label'); l.append(c, label); cg.append(l); });
+    ins.append(cg, mk('p', null, 'Colours only go into colour.png when you take a shot; the set stays grey.'));
     ins.append(mk('h4', null, 'Pose' + (F.pose ? ' · ' + F.pose : '')));
     const pg = mk('div', 'grid');
     POSES.forEach(([k, label, j, rot]) => {
@@ -615,7 +658,8 @@ export function makeSet(root, B) {
   const depthMat = new THREE.ShaderMaterial({
     uniforms: { near: { value: 1 }, far: { value: 10 } },
     vertexShader: 'varying float vD; void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); vD = -mv.z; gl_Position = projectionMatrix * mv; }',
-    fragmentShader: 'uniform float near; uniform float far; varying float vD; void main(){ float d = clamp((vD - near) / (far - near), 0.0, 1.0); gl_FragColor = vec4(vec3(1.0 - d), 1.0); }'
+    // inverse depth (like MiDaS / Depth Anything): white = near, gentle falloff, floor included, empty space black
+    fragmentShader: 'uniform float near; uniform float far; varying float vD; void main(){ float d = clamp((1.0 / max(vD, 0.001) - 1.0 / far) / (1.0 / near - 1.0 / far), 0.0, 1.0); gl_FragColor = vec4(vec3(pow(d, 0.8)), 1.0); }'
   });
   function worldPts(F) {
     F.root.updateMatrixWorld(true); const p = {}, v = new THREE.Vector3();
@@ -684,18 +728,28 @@ export function makeSet(root, B) {
     const keepAspect = shotCam.aspect; shotCam.aspect = w / h; shotCam.updateProjectionMatrix(); syncShotCam();
     try {
       scene.background = new THREE.Color(SKY); shotR.render(scene, shotCam); const grey = await toBlob(shotR.domElement);
-      // depth: near/far fitted to the people and props in view
-      let near = Infinity, far = 0; const v = new THREE.Vector3();
-      figs.concat(props).forEach(X => { const bb = new THREE.Box3().setFromObject(X.root); if (bb.isEmpty()) return; for (let i = 0; i < 8; i++) { v.set(i & 1 ? bb.max.x : bb.min.x, i & 2 ? bb.max.y : bb.min.y, i & 4 ? bb.max.z : bb.min.z).applyMatrix4(shotCam.matrixWorldInverse); const z = -v.z; if (z > 0.05) { near = Math.min(near, z); far = Math.max(far, z); } } });
-      if (!isFinite(near)) { near = 0.5; far = 12; }
-      near = Math.max(0.05, near * 0.85); far = Math.max(near + 2, far * 1.35);
+      // colour: the same shot with each person's Look colours (flat materials), wood floor, warm wall
+      const cmats = [];
+      const cm = hex => { const m = new THREE.MeshStandardMaterial({ color: new THREE.Color(hex), roughness: 0.9 }); cmats.push(m); return m; };
+      figs.forEach(F => { const L = F.look, pm = { skin: cm(L.skin), hairC: cm(L.hairC), top: cm(L.top), torso: cm(L.torso), legs: cm(L.legs), shoes: cm(L.shoes), tie: cm(COL_TIE) };
+        F.meshes.forEach(m => { m.material = pm[m.userData.part] || pm.torso; if (m.userData.colourOnly) m.visible = true; }); });
+      const propM = cm(COL_PROP); props.forEach(P => P.meshes.forEach(m => { m.material = propM; }));
+      const floorMat = floor.material; floor.material = cm(COL_FLOOR); scene.background = new THREE.Color(COL_WALL);
+      shotR.render(scene, shotCam); const colour = await toBlob(shotR.domElement);
+      figs.forEach(F => F.meshes.forEach(m => { m.material = F.mat; if (m.userData.colourOnly) m.visible = false; })); props.forEach(P => P.meshes.forEach(m => { m.material = P.mat; }));
+      floor.material = floorMat; cmats.forEach(m => m.dispose());
+      // depth: inverse depth; near = a bit in front of the nearest person/prop, far = way back (floor fades out)
+      let near = Infinity; const v = new THREE.Vector3();
+      figs.concat(props).forEach(X => { const bb = new THREE.Box3().setFromObject(X.root); if (bb.isEmpty()) return; for (let i = 0; i < 8; i++) { v.set(i & 1 ? bb.max.x : bb.min.x, i & 2 ? bb.max.y : bb.min.y, i & 4 ? bb.max.z : bb.min.z).applyMatrix4(shotCam.matrixWorldInverse); const z = -v.z; if (z > 0.05) near = Math.min(near, z); } });
+      if (!isFinite(near)) near = 1.5;
+      near = Math.max(0.05, near * 0.6); const far = Math.max(near * 30, 60);
       depthMat.uniforms.near.value = near; depthMat.uniforms.far.value = far;
       scene.overrideMaterial = depthMat; scene.background = new THREE.Color(0x000000); shotR.shadowMap.enabled = false;
       shotR.render(scene, shotCam); const depth = await toBlob(shotR.domElement);
       scene.overrideMaterial = null; scene.background = new THREE.Color(SKY); shotR.shadowMap.enabled = true;
       const descs = figs.map(F => ({ F, d: describe(F, w, h) }));
       const pose = await toBlob(drawPose(descs, w, h));
-      return { w, h, grey, depth, pose, descs };
+      return { w, h, grey, colour, depth, pose, descs };
     } finally {
       scene.overrideMaterial = null; scene.background = new THREE.Color(SKY);
       hidden.forEach((o, i) => { o.visible = was[i]; }); camHelper.visible = mode === 'work';
@@ -704,7 +758,7 @@ export function makeSet(root, B) {
   }
   function shotJson(meta, r) {
     const cw = cameraWords(), A = ASPECTS.find(x => x[0] === aspectKey) || ASPECTS[0];
-    const people = r.descs.map(({ F, d }) => ({ name: F.name, character: F.charId || null, inFrame: d.inFrame, pose: F.pose || null, facing: d.facing, look: d.look || null, framing: d.framing || null, where: d.where || null, size: d.size || null, box: d.box || null, height_m: r4(F.h) }));
+    const people = r.descs.map(({ F, d }) => ({ name: F.name, character: F.charId || null, look: F.look, build: r4(F.b), inFrame: d.inFrame, pose: F.pose || null, facing: d.facing, look: d.look || null, framing: d.framing || null, where: d.where || null, size: d.size || null, box: d.box || null, height_m: r4(F.h) }));
     const inF = people.filter(p => p.inFrame);
     const words = ['Camera: ' + cw.angle + ', ' + cw.lens + (cw.dutch ? ', ' + cw.dutch : '') + ', ' + A[1] + ' frame.']
       .concat(inF.map(p => p.name + (p.character ? ' [' + p.character + ']' : '') + ': ' + [p.where, p.framing, p.size, p.facing, p.look, p.pose ? 'pose ' + p.pose : ''].filter(Boolean).join(', ') + '.'))
@@ -713,7 +767,7 @@ export function makeSet(root, B) {
       v: 1, name: meta.name, panel: meta.panel || '', notes: meta.notes || '', scene: sceneName, project: pj, taken: new Date().toISOString(),
       size: [r.w, r.h], aspect: aspectKey, camera: { position: shotCam.position.toArray().map(r4), target: shotCtl.target.toArray().map(r4), lens_mm: lens, tilt_deg: roll, angle: cw.angle, pitch_deg: cw.pitch },
       people, summary: words.join('\n'),
-      files: { shot: 'shot.png', depth: 'depth.png', pose: 'pose.png', render: 'render.png (Claude writes this)' },
+      files: { shot: 'shot.png', colour: 'colour.png', depth: 'depth.png (inverse depth, floor included)', pose: 'pose.png', render: 'render.png (Claude writes this)' },
       set: serialize()
     };
   }
@@ -735,7 +789,7 @@ export function makeSet(root, B) {
       renderShot().then(r => {
         const js = JSON.stringify(shotJson(meta, r), null, 1);
         return save().then(() => B.folderPath([B.DRIVE_ROOT, pj, 'set', sceneName, 'shots', fname])).then(fid => Promise.all([
-          B.createFile(fid, 'shot.png', 'image/png', r.grey), B.createFile(fid, 'depth.png', 'image/png', r.depth), B.createFile(fid, 'pose.png', 'image/png', r.pose), B.createFile(fid, 'shot.json', 'application/json', js)
+          B.createFile(fid, 'shot.png', 'image/png', r.grey), B.createFile(fid, 'colour.png', 'image/png', r.colour), B.createFile(fid, 'depth.png', 'image/png', r.depth), B.createFile(fid, 'pose.png', 'image/png', r.pose), B.createFile(fid, 'shot.json', 'application/json', js)
         ]));
       }).then(() => { o.remove(); say('Shot saved: ' + fname); loadShots(); })
         .catch(e => { bS.disabled = false; bS.textContent = 'Save shot'; say('Shot failed (' + String(e && e.message || e).slice(0, 50) + ')', true); });
