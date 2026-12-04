@@ -38,6 +38,15 @@ const JOINTS = [
 ];
 const JLABEL = Object.fromEntries(JOINTS.map(j => [j[0], j[3]]));
 const cap = (r, len) => new THREE.CapsuleGeometry(r, len, 4, 12);
+// smooth tapered limb from its joint (y = 0) down to the next joint (y = -len): rounded ends overlap the
+// neighbouring part so a bent elbow/knee stays one continuous shape, plus a soft muscle bulge (peak at t = at)
+function limb(r0, r1, len, bulge = 0.1, at = 0.4) {
+  const pts = [], V = (x, y) => pts.push(new THREE.Vector2(Math.max(x, 0.0001), y));
+  for (let i = 0; i <= 8; i++) { const a = -Math.PI / 2 + (i / 8) * Math.PI / 2; V(r1 * Math.cos(a), -len + r1 * Math.sin(a) * 0.9); }
+  for (let i = 15; i >= 1; i--) { const t = i / 16, k = t < at ? t / at : (1 - t) / (1 - at); V((r0 + (r1 - r0) * t) * (1 + bulge * Math.sin(k * Math.PI / 2) ** 2), -t * len); }
+  for (let i = 0; i <= 8; i++) { const a = (i / 8) * Math.PI / 2; V(r0 * Math.cos(a), r0 * Math.sin(a) * 0.9); }
+  return new THREE.LatheGeometry(pts, 20);
+}
 // joint, geometry, position, rotation, scale; b = scales with build
 const PARTS = [
   ['hips', () => cap(0.1, 0.14), [0, -0.01, 0], [0, 0, Math.PI / 2], [1, 1, 0.85], 1],
@@ -45,17 +54,17 @@ const PARTS = [
   ['neck', () => new THREE.CylinderGeometry(0.045, 0.05, 0.1, 10), [0, 0.03, 0], [0, 0, 0], [1, 1, 1], 1],
   ['head', () => new THREE.SphereGeometry(0.105, 20, 16), [0, 0.11, 0], [0, 0, 0], [0.92, 1.12, 1], 0],
   ['head', () => new THREE.ConeGeometry(0.022, 0.05, 8), [0, 0.1, 0.105], [Math.PI / 2, 0, 0], [1, 1, 1], 0],
-  ['armL', () => cap(0.05, 0.19), [0, -0.14, 0], [0, 0, 0], [1, 1, 1], 1],
-  ['foreL', () => cap(0.042, 0.17), [0, -0.125, 0], [0, 0, 0], [1, 1, 1], 1],
+  ['armL', () => limb(0.056, 0.042, 0.28, 0.14), [0, 0, 0], [0, 0, 0], [1, 1, 0.95], 1],
+  ['foreL', () => limb(0.045, 0.031, 0.25, 0.12, 0.35), [0, 0, 0], [0, 0, 0], [1, 1, 0.9], 1],
   ['handL', () => cap(0.035, 0.06), [0, -0.07, 0], [0, 0, 0], [1, 1, 0.55], 1],
-  ['armR', () => cap(0.05, 0.19), [0, -0.14, 0], [0, 0, 0], [1, 1, 1], 1],
-  ['foreR', () => cap(0.042, 0.17), [0, -0.125, 0], [0, 0, 0], [1, 1, 1], 1],
+  ['armR', () => limb(0.056, 0.042, 0.28, 0.14), [0, 0, 0], [0, 0, 0], [1, 1, 0.95], 1],
+  ['foreR', () => limb(0.045, 0.031, 0.25, 0.12, 0.35), [0, 0, 0], [0, 0, 0], [1, 1, 0.9], 1],
   ['handR', () => cap(0.035, 0.06), [0, -0.07, 0], [0, 0, 0], [1, 1, 0.55], 1],
-  ['legL', () => cap(0.075, 0.27), [0, -0.215, 0], [0, 0, 0], [1, 1, 1], 1],
-  ['shinL', () => cap(0.055, 0.3), [0, -0.215, 0], [0, 0, 0], [1, 1, 1], 1],
+  ['legL', () => limb(0.088, 0.055, 0.43, 0.08), [0, 0, 0], [0, 0, 0], [1, 1, 1], 1],
+  ['shinL', () => limb(0.056, 0.036, 0.43, 0.2, 0.3), [0, 0, 0], [0, 0, 0], [1, 1, 1], 1],
   ['footL', () => new THREE.BoxGeometry(0.09, 0.06, 0.23), [0, -0.04, 0.06], [0, 0, 0], [1, 1, 1], 1],
-  ['legR', () => cap(0.075, 0.27), [0, -0.215, 0], [0, 0, 0], [1, 1, 1], 1],
-  ['shinR', () => cap(0.055, 0.3), [0, -0.215, 0], [0, 0, 0], [1, 1, 1], 1],
+  ['legR', () => limb(0.088, 0.055, 0.43, 0.08), [0, 0, 0], [0, 0, 0], [1, 1, 1], 1],
+  ['shinR', () => limb(0.056, 0.036, 0.43, 0.2, 0.3), [0, 0, 0], [0, 0, 0], [1, 1, 1], 1],
   ['footR', () => new THREE.BoxGeometry(0.09, 0.06, 0.23), [0, -0.04, 0.06], [0, 0, 0], [1, 1, 1], 1]
 ];
 // face markers for the pose picture (on the head joint)

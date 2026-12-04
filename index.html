@@ -3793,7 +3793,7 @@ dl.facts dd { margin: 0; }
     function load() {
       if (!loading) {
         el.innerHTML = '<p class="hint-p" style="padding:16px">Loading the 3D set…</p>';
-        loading = import('./set.js?v=2').then(function (m) { real = m.makeSet(el, bridge); return real; })
+        loading = import('./set.js?v=3').then(function (m) { real = m.makeSet(el, bridge); return real; })
           .catch(function (e) { loading = null; el.innerHTML = '<p class="hint-p" style="padding:16px"></p>'; el.firstChild.textContent = 'Could not load the 3D set (' + msgOf(e) + '). Check the connection and open the tab again.'; throw e; });
       }
       return loading;
